@@ -1,0 +1,140 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>ADC-01</title>
+<style>
+body{font-family:sans-serif;max-width:900px;margin:1em auto}
+.hdr{background:#123;color:#fff;padding:.6em 1em;display:flex;justify-content:space-between;gap:1em;flex-wrap:wrap}
+.hdr a{color:#9cf}
+.ok{background:#d4edda;padding:.5em}.error{background:#f8d7da;padding:.5em}.warning{background:#fff3cd;padding:.5em}
+.grid form,.grid a.btn{display:block;margin:.35em 0}
+button,.btn{padding:.4em .8em;font-size:1em}
+table{border-collapse:collapse} td,th{border:1px solid #999;padding:.3em .5em}
+</style>
+</head>
+<body>
+<div class="hdr">
+ <div><b>{{ cab.adc_id }}</b> · User: {{ cab.user or "(none)" }} · Role: {{ cab.role or "(none)" }} · Mode: {{ cab.mode }}{% if cab.fault %} · FAULT{% endif %} · HMS: {{ cab.hms }}{% if cab.pending %} · queue {{ cab.pending }}{% endif %}</div>
+ <div><a href="/dashboard">Back to HMS</a>{% if screen != "main" %} · <a href="/sim">Main dashboard</a>{% endif %}</div>
+</div>
+{% if cab.flash %}<p class="{{ cab.flash[0] }}"><b>{{ cab.flash[1] }}</b></p>{% endif %}
+{% if message %}<p><b>{{ message }}</b></p>{% endif %}
+{% if not enabled %}
+<p>ADC UI is off. Start with <code>python -m hms</code> (not <code>--tcp</code>).</p>
+{% elif screen == "login" %}
+<h1>Log In</h1>
+{% if cab.locked %}<p class="error">Lockout active (5 min after 3 failed logins). Supervisor can Admin Unlock.</p>{% endif %}
+<form method="post" action="/sim/do">
+ <input type="hidden" name="action" value="login">
+ <label>Username <input name="username"></label>
+ <label>Password <input name="password" type="password"></label>
+ <button>Log In</button>
+</form>
+<p>Same accounts as HMS (password = username): <code>nurse1</code> Nurse, <code>pharm1</code> Pharmacist, <code>tech1</code> Technician, <code>admin1</code> Supervisor, <code>it1</code> Technician.</p>
+{% elif screen == "dispense" %}
+<h1>Dispense</h1>
+<p>Nurse or Supervisor. Not allowed in Maintenance, Offline, or Fault.</p>
+<form method="post" action="/sim/do" onsubmit="return confirm('Confirm dispense?');">
+ <input type="hidden" name="action" value="dispense">
+ <label>Medication <select name="medId">{% for m in cab.inventory %}<option value="{{ m.medId }}">{{ m.name }} (drawer {{ m.drawer }}, stock {{ m.qty }})</option>{% endfor %}</select></label>
+ <label>Qty <input name="qty" type="number" value="1" min="1"></label>
+ <label>Patient ID <input name="patient" required></label>
+ <button>Dispense</button>
+</form>
+{% if cab.drawer_open %}
+<form method="post" action="/sim/do"><input type="hidden" name="action" value="close_drawer"><input type="hidden" name="next" value="dispense"><button>Close drawer</button></form>
+{% endif %}
+{% elif screen == "restock" %}
+<h1>Restock</h1>
+<p>Pharmacist, Technician, or Supervisor.</p>
+<form method="post" action="/sim/do" onsubmit="return confirm('Confirm restock?');">
+ <input type="hidden" name="action" value="restock">
+ <label>Medication <select name="medId">{% for m in cab.inventory %}<option value="{{ m.medId }}">{{ m.name }} (stock {{ m.qty }})</option>{% endfor %}</select></label>
+ <label>Qty <input name="qty" type="number" value="1" min="1"></label>
+ <button>Restock</button>
+</form>
+{% elif screen == "inventory" %}
+<h1>View Inventory</h1>
+<table><tr><th>Drawer</th><th>Medication</th><th>Stock</th><th>Note</th></tr>
+{% for m in cab.inventory %}<tr><td>{{ m.drawer }}</td><td>{{ m.name }}</td><td>{{ m.qty }}</td><td>{% if m.low %}LOW STOCK &lt; 10{% endif %}{% if m.jammed %} JAMMED{% endif %}</td></tr>{% endfor %}
+</table>
+{% elif screen == "mode" %}
+<h1>Change Mode</h1>
+<p>Dispensing / Maintenance / Offline. Maintenance needs Pharmacist, Technician, or Supervisor.</p>
+<form method="post" action="/sim/do" onsubmit="return confirm('Change ADC mode?');">
+ <input type="hidden" name="action" value="mode">
+ <label>Mode <select name="mode"><option>Dispensing</option><option>Maintenance</option><option>Offline</option></select></label>
+ <button>Set mode</button>
+</form>
+{% elif screen == "fault" %}
+<h1>Simulate Hardware Fault</h1>
+<p>Drawers 1–10. Jam or discrepancy, inject or remove. Dispense from a jammed drawer puts the cabinet in Fault (actuators off).</p>
+<p>Jammed: {{ cab.jammed or "none" }} · Discrepancy: {{ cab.discrepancy or "none" }}</p>
+<form method="post" action="/sim/do">
+ Drawer <input name="drawer" type="number" min="1" max="10" value="1">
+ Kind <select name="kind"><option value="jam">jam</option><option value="discrepancy">discrepancy</option></select>
+ <button name="action" value="fault_inject">Inject</button>
+ <button name="action" value="fault_remove">Remove</button>
+</form>
+{% elif screen == "clear_fault" %}
+<h1>Clear System Fault</h1>
+<p>Technician or Supervisor. Sensors must be clear (no jam/discrepancy). Restores actuators.</p>
+<form method="post" action="/sim/do" onsubmit="return confirm('Clear system fault and restore actuators?');">
+ <input type="hidden" name="action" value="clear_fault">
+ <button>Clear fault</button>
+</form>
+{% elif screen == "hms" %}
+<h1>HMS Connection</h1>
+<p>Status: <b>{{ cab.hms }}</b> · Pending queue: <b>{{ cab.pending }}</b></p>
+<form method="post" action="/sim/do" style="display:inline" onsubmit="return confirm('Disconnect from HMS?');">
+ <input type="hidden" name="action" value="hms_disconnect"><button>Disconnect</button>
+</form>
+<form method="post" action="/sim/do" style="display:inline" onsubmit="return confirm('Reconnect and flush queue?');">
+ <input type="hidden" name="action" value="hms_reconnect"><button>Reconnect</button>
+</form>
+<p>Disconnect → HMS LINK LOST after 30 s silence. Reconnect → original seq, replayed:true, then STATUS.</p>
+{% elif screen == "safety" %}
+<h1>Safety Checks</h1>
+<ul>
+ <li>45 s inactivity logout (timer resets on each action). {% if cab.user %}Logged in as {{ cab.user }}.{% else %}Not logged in.{% endif %}</li>
+ <li>30 s drawer-open alert → DOOR_AJAR to HMS. Drawer open: {{ cab.drawer_open }} {% if cab.open_drawer %}(drawer {{ cab.open_drawer }}){% endif %}. Close drawer sends DOOR_AJAR CLEARED and stops the timer.</li>
+</ul>
+<form method="post" action="/sim/do"><input type="hidden" name="action" value="idle_logout"><button>Simulate 45 s inactivity logout</button></form>
+<form method="post" action="/sim/do"><input type="hidden" name="action" value="force_ajar"><button>Simulate 30 s drawer-open alert</button></form>
+<form method="post" action="/sim/do"><input type="hidden" name="action" value="close_drawer"><button>Close drawer / clear ajar</button></form>
+{% elif screen == "audit" %}
+<h1>Audit Log</h1>
+<table><tr><th>Time</th><th>User</th><th>Event</th></tr>
+{% for e in cab.audit %}<tr><td>{{ e.t }}</td><td>{{ e.user }}</td><td>{{ e.text }}</td></tr>{% else %}<tr><td colspan="3">Empty</td></tr>{% endfor %}
+</table>
+{% elif screen == "unlock" %}
+<h1>Admin Unlock</h1>
+<p>Supervisor credentials clear lockout and re-lock drawers.</p>
+<form method="post" action="/sim/do">
+ <input type="hidden" name="action" value="unlock">
+ <label>Username <input name="username"></label>
+ <label>Password <input name="password" type="password"></label>
+ <button>Unlock</button>
+</form>
+{% elif screen == "exit" %}
+<h1>Exit</h1>
+<p>ADC session ended. <a href="/dashboard">Back to HMS</a></p>
+{% else %}
+<h1>ADC-01 dashboard</h1>
+<div class="grid">
+{% for label, scr in buttons %}
+<form method="get" action="/sim"><input type="hidden" name="screen" value="{{ scr }}"><button type="submit">{{ label }}</button></form>
+{% endfor %}
+<form method="post" action="/sim/do"><input type="hidden" name="action" value="logout"><button>Log Out</button></form>
+{% if cab.drawer_open %}
+<form method="post" action="/sim/do"><input type="hidden" name="action" value="close_drawer"><input type="hidden" name="next" value="main"><button>Close drawer</button></form>
+{% endif %}
+<form method="post" action="/sim/do" onsubmit="return confirm('Exit ADC UI?');"><input type="hidden" name="action" value="exit"><button>Exit</button></form>
+</div>
+<h2>Recent replies from the HMS (newest first)</h2>
+<table border="1"><tr><th>Replies</th></tr>
+<tr><td>{% for r in cab.receipts %}{{ r.type }} seq {{ r.seq }}: {{ r.result or ("accepted" if r.accepted else "rejected") }} {{ r.reason }}<br>{% else %}-{% endfor %}</td></tr>
+</table>
+{% endif %}
+<script>
+setTimeout(function(){ fetch("/sim/do", {method:"POST", headers:{"Content-Type":"application/x-www-form-urlencoded"}, body:"action=idle_check"}).catch(function(){}); }, 45000);
+</script>
+</body></html>
